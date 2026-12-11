@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from common import RESULTS, ROOT, load_runs
 
-from semvnf.stats import mean_ci, paired
+from semvnf.stats import holm, mean_ci, paired
 
 TOPOS = ("euro28", "germany50")
 TOPO_LABEL = {"euro28": "Euro28", "germany50": "Germany50"}
@@ -36,6 +36,18 @@ def facts(R):
     except Exception:
         c = "n/a"
     R.m("repo/commit", c)
+    # independent re-run of the main experiments (compare_reproduction.py)
+    pth = RESULTS / "reproduction" / "reproduction_summary.json"
+    if pth.exists():
+        S = json.loads(pth.read_text(encoding="utf-8"))
+        tot = lambda k: sum(v[k] for v in S.values())
+        R.m("repro/matched", tot("matched"), "{:d}")
+        R.m("repro/identical", tot("identical"), "{:d}")
+        R.m("repro/records", tot("shadow_records"), "{:d}")
+        R.m("repro/decisions", tot("logged_decisions"), "{:d}")
+        for e, v in S.items():
+            R.m(f"repro/{e}/matched", v["matched"], "{:d}")
+            R.m(f"repro/{e}/identical", v["identical"], "{:d}")
 
 
 # ====================================================================== DRL timing (R2.12)
@@ -195,29 +207,59 @@ def e2(R):
                 continue
             gaps = [x["gap"] for x in sx if x["ok"] and x["gap"] is not None]
             seedstat[(t, sv)][sd] = (100 * float(np.mean(gaps)) if gaps else np.nan, 100 * float(np.mean([x["ok"] for x in sx])))
-    names = {"GA": "GA (pure)", "GA+P": "GA + pruning", "GA+W": "GA + warm start",
-             "GA+P+W": "GA + pruning + warm start", "Semantic-GA": "\\textbf{Semantic-GA} (+ local search)"}
+    # Component flags of each variant (semvnf.ga.VARIANTS). All variants receive the same I_sem:
+    # with semantic pruning it restricts the node genes to C_i, without it it enters the violation V.
+    names = {"GA": "GA", "GA+P": "GA + semantic pruning", "GA+W": "GA + warm start",
+             "GA+P+W": "GA + semantic pruning + warm start", "Semantic-GA": "\\textbf{Semantic-GA}"}
+    from semvnf.ga import VARIANTS
+    ck = lambda b: "$\\checkmark$" if b else "--"
     lines = []
     for t in TOPOS:
         lines.append("\\midrule")
-        lines.append(f"\\multicolumn{{7}}{{@{{}}l}}{{\\textit{{{TOPO_LABEL[t]}}} ({stats.get((t, 'Semantic-GA'), {}).get('n_feas', 0)} feasible snapshots)}} \\\\")
+        lines.append(f"\\multicolumn{{10}}{{@{{}}l}}{{\\textit{{{TOPO_LABEL[t]}}} ({stats.get((t, 'Semantic-GA'), {}).get('n_feas', 0)} epochs with a feasible embedding)}} \\\\")
+        raw = {}
+        for sv in variants:
+            if sv != "Semantic-GA" and (t, "Semantic-GA") in seedstat and (t, sv) in seedstat:
+                a, b = seedstat[(t, "Semantic-GA")], seedstat[(t, sv)]
+                sds = sorted(set(a) & set(b))
+                raw[sv] = paired([a[s][0] for s in sds], [b[s][0] for s in sds])["p_wilcoxon"]
+        adj = holm(raw)
         for sv in variants:
             st = stats.get((t, sv))
             if not st:
                 continue
             ptxt = "--"
-            if sv != "Semantic-GA" and (t, "Semantic-GA") in seedstat:
-                a, b = seedstat[(t, "Semantic-GA")], seedstat[(t, sv)]
-                sds = sorted(set(a) & set(b))
-                pr = paired([a[s][0] for s in sds], [b[s][0] for s in sds])
-                ptxt = f"{pr['p_wilcoxon']:.3f}" if pr["p_wilcoxon"] >= 0.001 else "$<$0.001"
-                R.m(f"e3/{t}/{sv}/p", pr["p_wilcoxon"], "{:.3f}")
-            lines.append(f"{names[sv]} & {st['solved']:.1f} & {st['gap_mean']:.2f} & {st['gap_p95']:.2f} & "
+            if sv in adj:
+                ptxt = f"{adj[sv]:.3f}" if adj[sv] >= 0.001 else "$<$0.001"
+                R.m(f"e3/{t}/{sv}/p", adj[sv], "{:.3f}")
+                R.m(f"e3/{t}/{sv}/p_raw", raw[sv], "{:.3f}")
+            v = VARIANTS[sv]
+            lines.append(f"{names[sv]} & {ck(v['prune'])} & {ck(v['warm'])} & {ck(v['local_search'])} & "
+                         f"{st['solved']:.1f} & {st['gap_mean']:.2f} & {st['gap_p95']:.2f} & "
                          f"{st['opt']:.1f} & {st['t_ms']:.1f} & {ptxt} \\\\")
-    body = ("\\begin{tabular}{@{}lrrrrrr@{}}\n\\toprule\n"
-            "Variant (5000 evaluations each) & Solved (\\%) & Mean gap (\\%) & p95 gap (\\%) & Optimal (\\%) & Time (ms) & $p$ (vs.\\ S-GA) \\\\\n"
+    body = ("\\begin{tabular}{@{}lcccrrrrrr@{}}\n\\toprule\n"
+            " & \\multicolumn{3}{c}{Components} & \\multicolumn{6}{c}{Results (5000 fitness evaluations per variant)} \\\\\n"
+            "\\cmidrule(lr){2-4}\\cmidrule(l){5-10}\n"
+            "Variant & Sem.\\ pruning & Warm start & Local search & Solved (\\%) & Mean gap (\\%) & p95 gap (\\%) & "
+            "Optimal (\\%) & Time (ms) & $p$ vs.\\ S-GA \\\\\n"
             + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n")
     (R.tex / "tables" / "tab_e3_ablation.tex").write_text(body, encoding="utf-8")
+    # run-time reduction by semantic pruning, from the rounded table values
+    for t in TOPOS:
+        a_, b_ = stats.get((t, "GA")), stats.get((t, "GA+P"))
+        if a_ and b_:
+            ta, tb = round(a_["t_ms"], 1), round(b_["t_ms"], 1)
+            R.m(f"e3/{t}/GA+P/dt_rel", 100 * (ta - tb) / ta)
+    # diagnostics of the decoding work (fields recorded only by the independent re-run of E2/E3,
+    # results/reproduction/e2_shadow; they do not influence the search)
+    diag = load_runs("reproduction/e2_shadow")
+    for t in TOPOS:
+        for sv in variants:
+            xs = [x for r in diag if r["job"]["topo"] == t for x in r["records"]
+                  if x["solver"] == sv and x.get("n_path_keys") is not None]
+            if xs:
+                R.m(f"e3diag/{t}/{sv}/keys", float(np.mean([x["n_path_keys"] for x in xs])), "{:.0f}")
+                R.m(f"e3diag/{t}/{sv}/coloc", 100 * float(np.mean([x["coloc_share"] for x in xs])), "{:.1f}")
     # ---- path-set size K and Yen (E10)
     ks = [("SGA-K1", 1), ("SGA-K2", 2), ("SGA-K3", 3), ("Semantic-GA", 5), ("SGA-K8", 8)]
     fig, axes = plt.subplots(1, 3, figsize=(9.6, 2.6))
@@ -395,59 +437,81 @@ def e4(R):
         d = shares.get((t, p))
         return ("--", "--", "--") if d is None else (f"{d['pairs']:.1f}", f"{d['unique']:.1f}", f"{d['blocks']:.1f}")
 
-    lines, rank = [], collections.defaultdict(list)
+    metrics = (("acceptance", "dacc"), ("energy_per_acc_wh", "den"), ("carbon_per_acc_g", "dco"),
+               ("latency", "dlat"), ("mc_exposure", "dmc"))
+
+    def tests(x, base):
+        """Two-sided Wilcoxon signed-rank test, paired by seed, for every reported change."""
+        sd = sorted(set(x["seeds"]) & set(base["seeds"]))
+        return {k: paired([x["seeds"][s][m] for s in sd], [base["seeds"][s][m] for s in sd])["p_wilcoxon"]
+                for m, k in metrics}
+
+    def change_cells(x, base, pv):
+        vals = dict(zip(("dacc", "den", "dco", "dlat", "dmc", "dspace"), cells(x, base)))
+        out = [f"{vals[k]:+.1f}{pstars(pv[k])}" for _, k in metrics]
+        return out + [f"{vals['dspace']:+.2f}"], vals
+
+    lines, bottom, rank = [], [], collections.defaultdict(list)
     for t in TOPOS:
         base = res.get((t, "Semantic-ILP", "all"))
         if not base:
             continue
         n_seeds = len(base["seeds"])
         lines.append("\\midrule")
-        lines.append(f"\\multicolumn{{10}}{{@{{}}l}}{{\\textit{{{TOPO_LABEL[t]}}}: all policies -- acceptance "
-                     f"{100 * base['acceptance']:.1f}\\%, energy/acc.\\ {base['energy_per_acc_wh']:.2f}~Wh, "
-                     f"CO$_2$/acc.\\ {base['carbon_per_acc_g']:.2f}~g, latency {base['latency']:.1f}~ms, "
-                     f"MC exposure {100 * base['mc_exposure']:.1f}\\%, "
-                     f"$\\log_{{10}}\\prod_i|\\Cset_i|={base['space_log10']:.2f}$}} \\\\")
+        lines.append(f"\\multicolumn{{10}}{{@{{}}l}}{{\\textit{{{TOPO_LABEL[t]}}}: one policy type removed}} \\\\")
         R.m(f"e4/{t}/all/acc", 100 * base["acceptance"])
         R.m(f"e4/{t}/all/mc", 100 * base["mc_exposure"])
         R.m(f"e4/{t}/all/pruned", 100 * base["pruned_frac"])
         R.m(f"e4/{t}/all/log10R", base["full_log10"] - base["space_log10"], "{:.2f}")
         R.m(f"e4/{t}/seeds", n_seeds, "{:d}")
+        sum_pairs = sum_unique = 0.0
         for p in POLICIES:
             x = res.get((t, "Semantic-ILP", f"-{p}"))
             if not x:
                 continue
-            sd = sorted(set(x["seeds"]) & set(base["seeds"]))
-            pr = paired([x["seeds"][s]["acceptance"] for s in sd], [base["seeds"][s]["acceptance"] for s in sd])
-            prm = paired([x["seeds"][s]["mc_exposure"] for s in sd], [base["seeds"][s]["mc_exposure"] for s in sd])
-            prc = paired([x["seeds"][s]["carbon_per_acc_g"] for s in sd],
-                         [base["seeds"][s]["carbon_per_acc_g"] for s in sd])
-            d_acc, d_en, d_co, d_lat, d_mc, d_sp = cells(x, base)
-            rank[p].append(d_acc)
-            for k, v, f in (("dacc", d_acc, "{:+.1f}"), ("den", d_en, "{:+.1f}"), ("dco", d_co, "{:+.1f}"),
-                            ("dlat", d_lat, "{:+.1f}"), ("dmc", d_mc, "{:+.1f}"), ("dspace", d_sp, "{:+.2f}"),
-                            ("p", pr["p_wilcoxon"], "{:.3f}"), ("pmc", prm["p_wilcoxon"], "{:.3f}"),
-                            ("pco", prc["p_wilcoxon"], "{:.3f}")):
-                R.m(f"e4/{t}/{p}/{k}", v, f)
-            for k, v in (("dacc", d_acc), ("den", d_en), ("dco", d_co), ("dlat", d_lat), ("dmc", d_mc)):
-                R.m(f"e4/{t}/{p}/{k}/abs", abs(v))
-            a, b, c = sh(t, p)
-            lines.append(f"\\quad without {p} & {a} & {b} & {c} & {d_acc:+.1f}{pstars(pr['p_wilcoxon'])} & "
-                         f"{d_en:+.1f} & {d_co:+.1f}{pstars(prc['p_wilcoxon'])} & {d_lat:+.1f} & "
-                         f"{d_mc:+.1f}{pstars(prm['p_wilcoxon'])} & {d_sp:+.2f} \\\\")
+            pv = tests(x, base)
+            cl, vals = change_cells(x, base, pv)
+            rank[p].append(vals["dacc"])
+            for k, v in vals.items():
+                R.m(f"e4/{t}/{p}/{k}", v, "{:+.2f}" if k == "dspace" else "{:+.1f}")
+                if k != "dspace":
+                    R.m(f"e4/{t}/{p}/{k}/abs", abs(v))
+            for k, v in pv.items():
+                R.m(f"e4/{t}/{p}/p_{k}", v, "{:.3f}")
+            # backwards-compatible keys used in the text
+            R.m(f"e4/{t}/{p}/p", pv["dacc"], "{:.3f}")
+            R.m(f"e4/{t}/{p}/pmc", pv["dmc"], "{:.3f}")
+            R.m(f"e4/{t}/{p}/pco", pv["dco"], "{:.3f}")
+            a, b_, c = sh(t, p)
+            d = shares.get((t, p))
+            if d is not None:      # sums of the rounded table values, so that the text can be checked
+                sum_pairs += round(d["pairs"], 1)
+                sum_unique += round(d["unique"], 1)
+            lines.append(f"\\quad without {p} & {a} & {b_} & {c} & " + " & ".join(cl) + " \\\\")
+        anyd = shares.get((t, "any"))
+        if anyd is not None:
+            # overlap: pairs pruned by two or more types = union - sum of the type-unique shares
+            R.m(f"e4b/{t}/sum_pairs", sum_pairs)
+            R.m(f"e4b/{t}/sum_unique", sum_unique)
+            R.m(f"e4b/{t}/multi", round(anyd["pairs"], 1) - sum_unique)
+        # ---- all policies together (grouped at the bottom of the table)
+        a, _, c = sh(t, "any")
+        bottom.append(f"{TOPO_LABEL[t]}, all policies (absolute values) & {a} & -- & {c} & "
+                      f"{100 * base['acceptance']:.1f}\\,\\% & {base['energy_per_acc_wh']:.2f}~Wh & "
+                      f"{base['carbon_per_acc_g']:.2f}~g & {base['latency']:.1f}~ms & "
+                      f"{100 * base['mc_exposure']:.1f}\\,\\% & {base['space_log10']:.2f} \\\\")
         none = res.get((t, "Semantic-ILP", "none"))
         if none:
-            sd = sorted(set(none["seeds"]) & set(base["seeds"]))
-            pr = paired([none["seeds"][s]["acceptance"] for s in sd], [base["seeds"][s]["acceptance"] for s in sd])
-            d_acc, d_en, d_co, d_lat, d_mc, d_sp = cells(none, base)
-            for k, v, f in (("acc", 100 * none["acceptance"], "{:.1f}"), ("dacc", d_acc, "{:+.1f}"),
-                            ("den", d_en, "{:+.1f}"), ("dco", d_co, "{:+.1f}"), ("dlat", d_lat, "{:+.1f}"),
-                            ("dmc", d_mc, "{:+.1f}"), ("dspace", d_sp, "{:+.2f}")):
-                R.m(f"e4/{t}/none/{k}", v, f)
-            for k, v in (("dacc", d_acc), ("den", d_en), ("dco", d_co), ("dlat", d_lat), ("dmc", d_mc)):
-                R.m(f"e4/{t}/none/{k}/abs", abs(v))
-            a, b, c = sh(t, "any")
-            lines.append(f"\\quad without any policy & {a} & -- & {c} & {d_acc:+.1f}{pstars(pr['p_wilcoxon'])} & "
-                         f"{d_en:+.1f} & {d_co:+.1f} & {d_lat:+.1f} & {d_mc:+.1f} & {d_sp:+.2f} \\\\")
+            pv = tests(none, base)
+            cl, vals = change_cells(none, base, pv)
+            R.m(f"e4/{t}/none/acc", 100 * none["acceptance"])
+            for k, v in vals.items():
+                R.m(f"e4/{t}/none/{k}", v, "{:+.2f}" if k == "dspace" else "{:+.1f}")
+                if k != "dspace":
+                    R.m(f"e4/{t}/none/{k}/abs", abs(v))
+            for k, v in pv.items():
+                R.m(f"e4/{t}/none/p_{k}", v, "{:.3f}")
+            bottom.append(f"\\quad all policy types removed (change) & -- & -- & -- & " + " & ".join(cl) + " \\\\")
         for a_ in ("Semantic-ILP", "Greedy"):
             ag, sem = res.get((t, a_, "agnostic")), res.get((t, a_, "all"))
             if ag and sem:
@@ -458,9 +522,14 @@ def e4(R):
                 R.m(f"e4/{t}/{a_}/agnostic/dacc/abs", abs(100 * (ag["acceptance"] - sem["acceptance"])))
                 R.m(f"e4/{t}/{a_}/agnostic/en", ag["energy_per_acc_wh"], "{:.2f}")
                 R.m(f"e4/{t}/{a_}/semantic/en", sem["energy_per_acc_wh"], "{:.2f}")
+    lines.append("\\midrule")
+    lines.append("\\multicolumn{10}{@{}l}{\\textit{All policy types together}: union of the pruned pairs and joint "
+                 "decisiveness (left); absolute values with all policies and change when all are removed (right)} \\\\")
+    lines.extend(bottom)
     head = ("\\begin{tabular}{@{}lrrrrrrrrr@{}}\n\\toprule\n & \\multicolumn{3}{c}{Activity with all policies (E4b)} & "
             "\\multicolumn{6}{c}{Change when the policy type is removed (E4)} \\\\\n\\cmidrule(lr){2-4}\\cmidrule(l){5-10}\n"
-            "Policy type & Pairs (\\%) & Only this (\\%) & Decisive (\\%) & $\\Delta$Acc.\\ (pp) & "
+            "Policy type & \\makecell[r]{Pruned by\\\\the type (\\%)} & \\makecell[r]{Pruned by this\\\\type only (\\%)} & "
+            "Decisive (\\%) & $\\Delta$Acc.\\ (pp) & "
             "$\\Delta$Energy (\\%) & $\\Delta$CO$_2$ (\\%) & $\\Delta$Latency (\\%) & $\\Delta$MC exp.\\ (pp) & "
             "$\\Delta\\log_{10}\\prod_i|\\Cset_i|$ \\\\\n")
     body = head + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n"

@@ -302,7 +302,7 @@ def e0(R: Report):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tex", default=str(ROOT.parents[1] / "Latex" / "version-2"))
+    ap.add_argument("--tex", default=str(ROOT.parents[1] / "Latex" / "version-3"))
     a = ap.parse_args()
     R = Report(Path(a.tex))
     tbox_stats(R)

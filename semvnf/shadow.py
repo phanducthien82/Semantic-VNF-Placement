@@ -62,7 +62,8 @@ class ShadowSimulator(Simulator):
                         self._routers = cache
                     rtr = cache[key][1]
                 res = ga_mod.solve(inst, rtr, gcfg, archive=None, history=sh.get("history", False))
-                extra = dict(n_eval=res.get("n_eval"), gens=res.get("gens"))
+                extra = dict(n_eval=res.get("n_eval"), gens=res.get("gens"), n_path_keys=res.get("n_path_keys"),
+                             coloc_share=res.get("coloc_share"))
                 if sh.get("history"):
                     extra["hist"] = res.get("hist")
             elif sh["kind"] == "greedy":

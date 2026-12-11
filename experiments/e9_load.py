@@ -5,7 +5,7 @@ Table 7 (rho_B = rho_N * 1.5 / 0.7).  10 seeds per point.
 """
 import argparse
 
-from common import RESULTS, run_jobs
+from common import DRL_DIR, run_jobs
 from online import run_online
 
 if __name__ == "__main__":
@@ -22,6 +22,6 @@ if __name__ == "__main__":
                 for alg in a.algs.split(","):
                     j = dict(topo=topo, seed=seed, alg=alg, n_arr=a.n_arr, rho_n=rho, rho_b=round(rho * 1.5 / 0.7, 4))
                     if alg in ("DDPG", "GCN-PPO"):
-                        j["agent_path"] = str(RESULTS / "drl" / f"{topo}_{alg}.pt")
+                        j["agent_path"] = str(DRL_DIR / f"{topo}_{alg}.pt")
                     jobs.append(j)
     run_jobs("e9_load", jobs, run_online, workers=a.workers)

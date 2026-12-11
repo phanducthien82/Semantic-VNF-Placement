@@ -1,0 +1,38 @@
+{
+  "e2_shadow": {
+    "archived": 20,
+    "rerun": 20,
+    "matched": 20,
+    "identical": 20,
+    "shadow_records": 60800,
+    "logged_decisions": 0,
+    "differences": {}
+  },
+  "e1_online": {
+    "archived": 420,
+    "rerun": 420,
+    "matched": 420,
+    "identical": 420,
+    "shadow_records": 0,
+    "logged_decisions": 56000,
+    "differences": {}
+  },
+  "e4b_policy_shares": {
+    "archived": 10,
+    "rerun": 10,
+    "matched": 10,
+    "identical": 10,
+    "shadow_records": 0,
+    "logged_decisions": 0,
+    "differences": {}
+  },
+  "e4_policies": {
+    "archived": 240,
+    "rerun": 240,
+    "matched": 240,
+    "identical": 240,
+    "shadow_records": 0,
+    "logged_decisions": 0,
+    "differences": {}
+  }
+}

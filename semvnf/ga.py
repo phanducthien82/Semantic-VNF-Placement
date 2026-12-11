@@ -77,6 +77,8 @@ class GAEngine:
         self.archive = archive
         self.pcache = {}
         self.n_eval = 0
+        self.n_link_decodes = 0          # virtual links decoded (diagnostics of the run time)
+        self.n_colocated = 0             # ... of which with identical endpoints (empty path)
         self.N, self.A = inst.N, inst.sub.n_arcs
         self.ar_n = np.arange(self.n)
 
@@ -127,7 +129,9 @@ class GAEngine:
             Fp = F[p]
             for e in range(n + 1):
                 u, v = int(row[e]), int(row[e + 1])
+                self.n_link_decodes += 1
                 if u == v:
+                    self.n_colocated += 1
                     continue
                 arr, plat, pcost = self._path(u, v, int(Fp[e]))
                 if arr is None:
@@ -346,4 +350,8 @@ def solve(inst: Instance, router: Router, cfg: GAConfig, archive: dict | None = 
     eng = GAEngine(inst, router, cfg, archive)
     res = eng.run(history=history)
     res["t_solve"] = time.perf_counter() - t0
+    # diagnostics (do not influence the search): distinct (endpoint pair, path index) lookups and
+    # share of decoded virtual links whose endpoints coincide
+    res["n_path_keys"] = len(eng.pcache)
+    res["coloc_share"] = eng.n_colocated / max(eng.n_link_decodes, 1)
     return res

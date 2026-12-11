@@ -8,7 +8,7 @@ its incompatibility set with the compiled rules (experiment E0).
 """
 import argparse
 
-from common import RESULTS, run_jobs
+from common import DRL_DIR, run_jobs
 from online import run_online
 
 ALGS = ("Semantic-ILP", "Semantic-GA", "GA", "Greedy", "Random", "DDPG", "GCN-PPO")
@@ -30,7 +30,7 @@ if __name__ == "__main__":
                 if a.scenario == "fail":
                     j.update(fail_nodes=0.1, repair_s=600.0)
                 if alg in ("DDPG", "GCN-PPO"):
-                    j["agent_path"] = str(RESULTS / "drl" / f"{topo}_{alg}.pt")
+                    j["agent_path"] = str(DRL_DIR / f"{topo}_{alg}.pt")
                 if alg == "Semantic-ILP" and a.scenario == "normal":
                     j["rdf_check"] = 50
                 if seed < 5:

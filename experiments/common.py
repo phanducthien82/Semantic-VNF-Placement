@@ -11,7 +11,12 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results"
+# Raw results are written to results/ by default; SEMVNF_RESULTS redirects them (e.g. for an
+# independent re-run that is compared with the archived results by compare_reproduction.py).
+# Trained DRL checkpoints are always read from the archived results/drl folder.
+ARCHIVE = ROOT / "results"
+RESULTS = Path(os.environ.get("SEMVNF_RESULTS", str(ARCHIVE)))
+DRL_DIR = ARCHIVE / "drl"
 sys.path.insert(0, str(ROOT))
 
 

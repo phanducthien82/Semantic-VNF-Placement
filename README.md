@@ -4,7 +4,7 @@ Reference implementation and complete experimental artefact of the revised manus
 
 > D.-T. Phan, K. Li, N. D. To, *A Cognitive Orchestration Agent for VNF Placement: Bridging Semantic
 > Graphs and Hybrid Optimization in Sustainable 5G/6G Networks*, Computer Networks (COMNET-D-26-06541,
-> revision 1).
+> revision 2).
 
 Every number, table and figure of the revised paper is produced by the scripts of this repository
 from the raw per-run results stored in `results/` (see *Reproducing the paper*).
@@ -91,6 +91,18 @@ When the rule compiler replaced the hand-written predicates (version 2 of the re
 measure the compiled-rule time or perform the RDF equivalence check were re-run with the generated predicates:
 the Semantic-ILP runs of E1 (which carry the E0 check), E5 and E1-T. The generated predicates are identical to
 the hand-written ones (tests/test_core.py), so all decisions and all other results are unchanged.
+
+## Independent reproduction (revision 2)
+
+`experiments/run_reproduction.sh` re-runs E2/E3, E1, E4b and E4 from scratch into a separate folder
+(`SEMVNF_RESULTS`, default `results_repro/`; trained DRL checkpoints are read from `results/drl`), and
+`experiments/compare_reproduction.py --repro <folder>` compares every outcome field of every run (run-level
+metrics, per-decision logs of seeds 0-4, per-epoch shadow records) with the archived runs, ignoring only
+wall-clock times. The re-run reported in the paper and its comparison are stored in `results/reproduction/`
+(`reproduction_summary.json`). The re-run of E2/E3 additionally records two diagnostics of the GA decoder
+(`n_path_keys`: distinct path lookups per decision; `coloc_share`: share of decoded virtual links with
+identical endpoints), which do not influence the search and explain the shorter run time of the variants
+with semantic pruning.
 
 ## Licence
 

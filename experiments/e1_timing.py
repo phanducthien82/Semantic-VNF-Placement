@@ -7,7 +7,7 @@ cores and no other experiment running.  Only the timing fields of these runs are
 """
 import argparse
 
-from common import RESULTS, run_jobs
+from common import DRL_DIR, run_jobs
 from online import run_online
 
 ALGS = ("Semantic-ILP", "Semantic-GA", "GA", "Greedy", "Random", "DDPG", "GCN-PPO")
@@ -24,6 +24,6 @@ if __name__ == "__main__":
             for alg in ALGS:
                 j = dict(topo=topo, seed=seed, alg=alg, n_arr=a.n_arr, timing=1)
                 if alg in ("DDPG", "GCN-PPO"):
-                    j["agent_path"] = str(RESULTS / "drl" / f"{topo}_{alg}.pt")
+                    j["agent_path"] = str(DRL_DIR / f"{topo}_{alg}.pt")
                 jobs.append(j)
     run_jobs("e1_timing", jobs, run_online, workers=a.workers)
