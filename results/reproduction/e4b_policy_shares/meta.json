@@ -1,0 +1,16 @@
+{
+  "python": "3.11.9",
+  "numpy": "2.4.6",
+  "scipy": "1.17.1",
+  "networkx": "3.6.1",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "processor": "Intel64 Family 6 Model 165 Stepping 3, GenuineIntel",
+  "time": "2026-12-11 07:46:36",
+  "highspy": "installed",
+  "rdflib": "7.6.0",
+  "owlrl": "7.6.2",
+  "pyshacl": "0.40.1",
+  "torch": "2.14.1+cpu",
+  "gurobipy": "13.0.3",
+  "git_commit": "3837d5ee720950b028170a62efc4f5c74043d907"
+}
